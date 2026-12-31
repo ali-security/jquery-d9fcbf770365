@@ -2436,3 +2436,64 @@ test( "Make sure jQuery.fn.remove can work on elements in documentFragment", 1, 
 
 	equal( fragment.childNodes.length, 0, "div element was removed from documentFragment" );
 });
+
+test( "<option> and <optgroup> are not parsed inside a <select> wrapper outside of IE<=9 (CVE-2020-11023)", 5, function() {
+
+	// Wrapping the markup in a <select> changes how the browser parses it, so markup
+	// that is safe in a regular container could turn into active content.
+	// Only IE<=9, which drops <option> tags outside of a <select>, needs the wrapper.
+	var optionParsed,
+		div = document.createElement( "div" ),
+		nodeNames = function( nodes ) {
+			return jQuery.map( jQuery.makeArray( nodes ), function( node ) {
+				return node.nodeName.toLowerCase();
+			}).join( "," );
+		};
+
+	div.innerHTML = "<option></option>";
+	optionParsed = !!div.lastChild;
+
+	strictEqual( jQuery.support.option, optionParsed, "jQuery.support.option matches the browser" );
+
+	jQuery.each( [
+		"<option>a</option></select><option>b</option>",
+		"<optgroup label='a'></optgroup></select><optgroup label='b'></optgroup>"
+	], function( i, html ) {
+		var nodes = jQuery.parseHTML( html );
+
+		if ( optionParsed ) {
+			div.innerHTML = html;
+			equal( nodes.length, div.childNodes.length, "Same number of nodes as the browser parses: " + html );
+			equal( nodeNames( nodes ), nodeNames( div.childNodes ), "Same nodes as the browser parses: " + html );
+		} else {
+			ok( true, "IE<=9 drops <option> tags outside of a <select>, the wrapper is required" );
+			ok( true, "IE<=9 drops <option> tags outside of a <select>, the wrapper is required" );
+		}
+	});
+});
+
+asyncTest( "Sanitized HTML doesn't get unsanitized through <option> (CVE-2020-11023)", 4, function() {
+	var calls = [],
+		container = jQuery( "<div></div>" ).appendTo( "#qunit-fixture" ),
+		payloads = [
+			"<option><style></option></select><img src=url404 onerror=xss(0)></style>",
+			"<optgroup><style></optgroup></select><img src=url404 onerror=xss(1)></style>"
+		];
+
+	Globals.register( "xss" );
+	window.xss = function( index ) {
+		calls.push( index );
+	};
+
+	jQuery.each( payloads, function( i, html ) {
+		jQuery( "<div></div>" ).appendTo( container ).html( html );
+	});
+
+	setTimeout(function() {
+		jQuery.each( payloads, function( i, html ) {
+			equal( jQuery.inArray( i, calls ), -1, "Insecure code wasn't executed, input: " + html );
+			equal( container.children().eq( i ).find( "img" ).length, 0, "No <img> element was created, input: " + html );
+		});
+		start();
+	}, 1000 );
+});
